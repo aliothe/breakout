@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>WebGL2 Neon Breakout</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-deep: #050712;
+      --panel-bg: rgba(8, 13, 28, 0.86);
+      --panel-border: rgba(72, 219, 251, 0.34);
+      --cyan: #48dbfb;
+      --mint: #32f58f;
+      --violet: #c757ff;
+      --amber: #ffcc29;
+      --coral: #ff4d38;
+      --magenta: #ff388c;
+      --text-main: #eaf4ff;
+      --text-muted: #93acc9;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, #0e1429 0%, #050710 100%);
+    }
+
+    #canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    #hud-root {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 16px;
+    }
+
+    .hud-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(8, 13, 28, 0.78);
+      border: 1px solid rgba(72, 219, 251, 0.28);
+      backdrop-filter: blur(6px);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .hud-label {
+      color: var(--text-muted);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .hud-value {
+      color: var(--text-main);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+    }
+
+    .hud-combo {
+      border-color: rgba(255, 204, 41, 0.55);
+      color: var(--amber);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .hud-combo.inactive {
+      opacity: 0.35;
+      border-color: rgba(147, 172, 201, 0.22);
+      color: var(--text-muted);
+    }
+
+    .lives-pips {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .life-pip {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: rgba(147, 172, 201, 0.25);
+      border: 1px solid rgba(72, 219, 251, 0.3);
+    }
+
+    .life-pip.filled {
+      background: var(--cyan);
+      box-shadow: 0 0 8px rgba(72, 219, 251, 0.85);
+    }
+
+    .hud-powerups {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 6px auto 0;
+      min-height: 26px;
+    }
+
+    .powerup-pill {
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(8, 13, 28, 0.84);
+      border: 1px solid var(--pu-color, var(--cyan));
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-main);
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.45);
+    }
+
+    .powerup-bar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      background: var(--pu-color, var(--cyan));
+      opacity: 0.22;
+      pointer-events: none;
+    }
+
+    .powerup-pill > span {
+      position: relative;
+      z-index: 1;
+    }
+
+    .powerup-time {
+      font-variant-numeric: tabular-nums;
+      color: var(--pu-color, var(--cyan));
+    }
+
+    .powerup-pill.expiring-soon {
+      animation: pu-blink 0.42s ease-in-out infinite alternate;
+    }
+
+    @keyframes pu-blink {
+      from { opacity: 1; transform: scale(1); }
+      to { opacity: 0.45; transform: scale(0.97); }
+    }
+
+    .hud-btn {
+      pointer-events: auto;
+      appearance: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(12, 20, 40, 0.85);
+      border: 1px solid rgba(72, 219, 251, 0.32);
+      color: var(--text-main);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .hud-btn:hover {
+      background: rgba(24, 40, 74, 0.92);
+      border-color: var(--cyan);
+    }
+
+    .hud-btn:focus-visible,
+    .modal-btn:focus-visible,
+    .level-btn:focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 2px;
+    }
+
+    .hud-btn[aria-pressed="true"] {
+      border-color: var(--mint);
+      color: var(--mint);
+      background: rgba(20, 48, 42, 0.82);
+    }
+
+    .hud-btn.muted-on[aria-pressed="true"] {
+      border-color: var(--coral);
+      color: var(--coral);
+      background: rgba(54, 18, 22, 0.82);
+    }
+
+    .serve-hint {
+      align-self: center;
+      margin-bottom: 10px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(8, 13, 28, 0.72);
+      border: 1px solid rgba(72, 219, 251, 0.35);
+      color: var(--cyan);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .overlay-backdrop {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(4, 7, 16, 0.68);
+      backdrop-filter: blur(5px);
+      pointer-events: auto;
+      z-index: 20;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      padding: 24px 26px;
+      border-radius: 16px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), 0 0 28px rgba(72, 219, 251, 0.16);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .modal-title {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      text-shadow: 0 0 16px rgba(72, 219, 251, 0.55);
+    }
+
+    .modal-title.victory {
+      color: var(--amber);
+      text-shadow: 0 0 18px rgba(255, 204, 41, 0.6);
+    }
+
+    .modal-title.gameover {
+      color: var(--magenta);
+      text-shadow: 0 0 18px rgba(255, 56, 140, 0.55);
+    }
+
+    .modal-title.clear {
+      color: var(--mint);
+      text-shadow: 0 0 18px rgba(50, 245, 143, 0.55);
+    }
+
+    .modal-subtitle {
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .score-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .summary-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(14, 22, 44, 0.78);
+      border: 1px solid rgba(72, 219, 251, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .summary-box .hud-value {
+      font-size: 20px;
+    }
+
+    .level-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      text-align: left;
+    }
+
+    .level-btn {
+      appearance: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(14, 22, 44, 0.8);
+      border: 1px solid rgba(72, 219, 251, 0.22);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .level-btn:hover {
+      border-color: var(--cyan);
+      background: rgba(24, 42, 78, 0.9);
+    }
+
+    .level-btn.selected {
+      border-color: var(--cyan);
+      background: rgba(20, 52, 82, 0.88);
+      box-shadow: 0 0 12px rgba(72, 219, 251, 0.25);
+    }
+
+    .level-num {
+      color: var(--cyan);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .modal-btn {
+      appearance: none;
+      cursor: pointer;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid rgba(72, 219, 251, 0.45);
+      background: rgba(18, 32, 62, 0.9);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    .modal-btn:hover {
+      background: rgba(28, 50, 92, 0.96);
+      border-color: var(--cyan);
+    }
+
+    .modal-btn.primary {
+      background: linear-gradient(135deg, rgba(24, 184, 224, 0.92), rgba(50, 245, 143, 0.82));
+      color: #04101c;
+      border-color: transparent;
+      box-shadow: 0 0 18px rgba(72, 219, 251, 0.4);
+    }
+
+    .modal-btn.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    .controls-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.55;
+      border-top: 1px solid rgba(72, 219, 251, 0.16);
+      padding-top: 10px;
+    }
+
+    .controls-hint kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 10px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    #status-banner {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(12, 18, 36, 0.9);
+      border: 1px solid rgba(72, 219, 251, 0.4);
+      color: #8be9fd;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      pointer-events: none;
+      z-index: 30;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    #status-banner.error {
+      border-color: rgba(255, 77, 56, 0.85);
+      background: rgba(46, 10, 16, 0.94);
+      color: #ffb4ab;
+    }
+
+    body.reduced-motion *,
+    body.reduced-motion *::before,
+    body.reduced-motion *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    @media (max-width: 640px) {
+      #hud-root {
+        padding: 8px 10px;
+      }
+      .hud-pill, .hud-btn {
+        padding: 4px 8px;
+        font-size: 11px;
+      }
+      .modal-card {
+        padding: 18px;
+      }
+      .modal-title {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+    <div id="hud-root" aria-live="polite">
+      <div>
+        <header class="hud-topbar" aria-label="Game status and quick toggles">
+          <div class="hud-group">
+            <div class="hud-pill">
+              <span class="hud-label">Score</span>
+              <span id="hud-score" class="hud-value">0</span>
+            </div>
+            <div class="hud-pill">
+              <span class="hud-label">Best</span>
+              <span id="hud-best" class="hud-value">0</span>
+            </div>
+            <div id="hud-combo-pill" class="hud-pill hud-combo inactive">
+              <span class="hud-label">Combo</span>
+              <span id="hud-combo" class="hud-value">x1</span>
+            </div>
+          </div>
+
+          <div class="hud-group">
+            <div class="hud-pill">
+              <span id="hud-level" class="hud-value">LV 1/5</span>
+              <span id="hud-level-name" class="hud-label">Neon Gateway</span>
+            </div>
+            <div class="hud-pill" aria-label="Lives remaining">
+              <span class="hud-label">Lives</span>
+              <span id="hud-lives" class="lives-pips"></span>
+            </div>
+          </div>
+
+          <div class="hud-group">
+            <button id="btn-mute" class="hud-btn muted-on" type="button" aria-pressed="false" title="Toggle Audio (M)">SFX: ON</button>
+            <button id="btn-bloom" class="hud-btn" type="button" aria-pressed="true" title="Toggle Neon Bloom (B)">Bloom: ON</button>
+            <button id="btn-motion" class="hud-btn" type="button" aria-pressed="false" title="Toggle Reduced Motion">Motion: Full</button>
+          </div>
+        </header>
+
+        <div id="hud-powerups" class="hud-powerups" aria-label="Active power-ups"></div>
+      </div>
+
+      <div id="serve-hint" class="serve-hint hidden">Press SPACE or Click to Launch</div>
+
+      <!-- Title Overlay -->
+      <section id="overlay-title" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="title-heading">
+        <div class="modal-card">
+          <h1 id="title-heading" class="modal-title">Neon Breakout</h1>
+          <p class="modal-subtitle">WebGL2 Arcade Brick Breaker &bull; Choose a stage and launch!</p>
+          <div id="title-level-grid" class="level-grid" role="group" aria-label="Select starting level"></div>
+          <div class="modal-actions">
+            <button id="btn-title-start" class="modal-btn primary" type="button">Start Game</button>
+          </div>
+          <div class="controls-hint">
+            Move: <kbd>A</kbd>/<kbd>D</kbd>, <kbd>&larr;</kbd>/<kbd>&rarr;</kbd>, Mouse or Touch &bull;
+            Launch: <kbd>Space</kbd> / Click<br>
+            Pause: <kbd>P</kbd> / <kbd>Esc</kbd> &bull;
+            Mute: <kbd>M</kbd> &bull;
+            Bloom: <kbd>B</kbd>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="overlay-pause" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="modal-card">
+          <h2 id="pause-heading" class="modal-title">Paused</h2>
+          <p id="pause-level-subtitle" class="modal-subtitle">Level 1</p>
+          <div class="modal-actions">
+            <button id="btn-pause-resume" class="modal-btn primary" type="button">Resume</button>
+            <button id="btn-pause-restart" class="modal-btn" type="button">Restart Level</button>
+            <button id="btn-pause-title" class="modal-btn" type="button">Title Menu</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-pause-mute" class="hud-btn muted-on" type="button" aria-pressed="false">SFX: ON</button>
+            <button id="btn-pause-bloom" class="hud-btn" type="button" aria-pressed="true">Bloom: ON</button>
+            <button id="btn-pause-motion" class="hud-btn" type="button" aria-pressed="false">Motion: Full</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level Clear Overlay -->
+      <section id="overlay-levelclear" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-heading">
+        <div class="modal-card">
+          <h2 id="clear-heading" class="modal-title clear">Stage Clear</h2>
+          <p id="clear-subtitle" class="modal-subtitle">Sector cleared!</p>
+          <div class="score-summary">
+            <div class="summary-box">
+              <span class="hud-label">Score</span>
+              <span id="clear-score" class="hud-value">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="hud-label">High Score</span>
+              <span id="clear-best" class="hud-value">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-clear-next" class="modal-btn primary" type="button">Next Level</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Victory Overlay -->
+      <section id="overlay-victory" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victory-heading">
+        <div class="modal-card">
+          <h2 id="victory-heading" class="modal-title victory">Victory!</h2>
+          <p class="modal-subtitle">You conquered all neon sectors!</p>
+          <div class="score-summary">
+            <div class="summary-box">
+              <span class="hud-label">Final Score</span>
+              <span id="victory-score" class="hud-value">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="hud-label">High Score</span>
+              <span id="victory-best" class="hud-value">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-victory-again" class="modal-btn primary" type="button">Play Again</button>
+            <button id="btn-victory-title" class="modal-btn" type="button">Title Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section id="overlay-gameover" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-heading">
+        <div class="modal-card">
+          <h2 id="gameover-heading" class="modal-title gameover">Game Over</h2>
+          <p id="gameover-subtitle" class="modal-subtitle">Out of lives</p>
+          <div class="score-summary">
+            <div class="summary-box">
+              <span class="hud-label">Final Score</span>
+              <span id="gameover-score" class="hud-value">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="hud-label">High Score</span>
+              <span id="gameover-best" class="hud-value">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-gameover-retry" class="modal-btn primary" type="button">Retry</button>
+            <button id="btn-gameover-title" class="modal-btn" type="button">Title Menu</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="status-banner" role="status">Loading WebGL2 Breakout...</div>
+  </div>
+
+  <script>
+    (function () {
+      var canvas = document.getElementById('canvas');
+      var statusBanner = document.getElementById('status-banner');
+      var runtimeErrorShown = false;
+      var selectedLevel = 0;
+      var renderedLevelKey = '';
+
+      var elScore = document.getElementById('hud-score');
+      var elBest = document.getElementById('hud-best');
+      var elComboPill = document.getElementById('hud-combo-pill');
+      var elCombo = document.getElementById('hud-combo');
+      var elLevel = document.getElementById('hud-level');
+      var elLevelName = document.getElementById('hud-level-name');
+      var elLives = document.getElementById('hud-lives');
+      var elPowerups = document.getElementById('hud-powerups');
+      var elServeHint = document.getElementById('serve-hint');
+
+      var ovTitle = document.getElementById('overlay-title');
+      var ovPause = document.getElementById('overlay-pause');
+      var ovClear = document.getElementById('overlay-levelclear');
+      var ovVictory = document.getElementById('overlay-victory');
+      var ovGameOver = document.getElementById('overlay-gameover');
+      var elTitleLevels = document.getElementById('title-level-grid');
+
+      var elPauseSub = document.getElementById('pause-level-subtitle');
+      var elClearSub = document.getElementById('clear-subtitle');
+      var elClearScore = document.getElementById('clear-score');
+      var elClearBest = document.getElementById('clear-best');
+      var elVictoryScore = document.getElementById('victory-score');
+      var elVictoryBest = document.getElementById('victory-best');
+      var elGameOverSub = document.getElementById('gameover-subtitle');
+      var elGameOverScore = document.getElementById('gameover-score');
+      var elGameOverBest = document.getElementById('gameover-best');
+
+      var btnMute = document.getElementById('btn-mute');
+      var btnBloom = document.getElementById('btn-bloom');
+      var btnMotion = document.getElementById('btn-motion');
+      var btnPauseMute = document.getElementById('btn-pause-mute');
+      var btnPauseBloom = document.getElementById('btn-pause-bloom');
+      var btnPauseMotion = document.getElementById('btn-pause-motion');
+
+      var powerupColors = {
+        wide: '#32f58f',
+        sticky: '#c757ff',
+        slowmo: '#ffcc29',
+        piercing: '#ff4d38',
+        multiball: '#48dbfb'
+      };
+
+      function showFatalError(message) {
+        runtimeErrorShown = true;
+        if (!statusBanner) return;
+        statusBanner.textContent = message;
+        statusBanner.classList.add('error');
+        statusBanner.classList.remove('hidden');
+      }
+
+      function callExport(name, arg) {
+        if (!window.Module || typeof window.Module[name] !== 'function') {
+          return;
+        }
+        try {
+          if (typeof arg === 'undefined') {
+            window.Module[name]();
+          } else {
+            window.Module[name](arg);
+          }
+        } catch (err) {
+          console.error('[breakout] UI call failed:', name, err);
+        }
+      }
+
+      function focusCanvas() {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        if (canvas && typeof canvas.focus === 'function') {
+          canvas.focus();
+        }
+      }
+
+      function syncToggleButtons(muted, bloomEnabled, reducedMotion) {
+        var muteText = muted ? 'SFX: OFF' : 'SFX: ON';
+        var bloomText = bloomEnabled ? 'Bloom: ON' : 'Bloom: OFF';
+        var motionText = reducedMotion ? 'Motion: Reduced' : 'Motion: Full';
+
+        [btnMute, btnPauseMute].forEach(function (btn) {
+          if (!btn) return;
+          btn.textContent = muteText;
+          btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        });
+        [btnBloom, btnPauseBloom].forEach(function (btn) {
+          if (!btn) return;
+          btn.textContent = bloomText;
+          btn.setAttribute('aria-pressed', bloomEnabled ? 'true' : 'false');
+        });
+        [btnMotion, btnPauseMotion].forEach(function (btn) {
+          if (!btn) return;
+          btn.textContent = motionText;
+          btn.setAttribute('aria-pressed', reducedMotion ? 'true' : 'false');
+        });
+
+        document.body.classList.toggle('reduced-motion', !!reducedMotion);
+      }
+
+      function rebuildLevelSelector(levelNames) {
+        var key = levelNames.join('|') + '#' + selectedLevel;
+        if (key === renderedLevelKey) {
+          return;
+        }
+        renderedLevelKey = key;
+        var frag = document.createDocumentFragment();
+        for (var i = 0; i < levelNames.length; ++i) {
+          (function (idx, name) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'level-btn' + (idx === selectedLevel ? ' selected' : '');
+            var label = document.createElement('span');
+            label.textContent = name || ('Stage ' + (idx + 1));
+            var badge = document.createElement('span');
+            badge.className = 'level-num';
+            badge.textContent = 'LV ' + (idx + 1);
+            btn.appendChild(label);
+            btn.appendChild(badge);
+            btn.addEventListener('click', function () {
+              selectedLevel = idx;
+              rebuildLevelSelector(levelNames);
+            });
+            frag.appendChild(btn);
+          })(i, levelNames[i]);
+        }
+        elTitleLevels.replaceChildren(frag);
+      }
+
+      window.__breakoutHudUpdate = function (jsonStr) {
+        var data;
+        try {
+          data = JSON.parse(jsonStr);
+        } catch (err) {
+          return;
+        }
+
+        elScore.textContent = String(data.score || 0);
+        elBest.textContent = String(data.highScore || 0);
+
+        var mult = data.comboMultiplier || 1;
+        var combo = data.combo || 0;
+        elCombo.textContent = combo > 0 ? ('x' + mult + ' (' + combo + ')') : 'x1';
+        elComboPill.classList.toggle('inactive', combo === 0);
+
+        var lvNum = (data.levelIndex || 0) + 1;
+        var lvTotal = Math.max(1, data.levelCount || 1);
+        elLevel.textContent = 'LV ' + lvNum + '/' + lvTotal;
+        elLevelName.textContent = data.levelName || '';
+
+        // Lives pips
+        var maxLives = Math.min(8, Math.max(1, data.maxLives || 3));
+        var curLives = Math.max(0, data.lives || 0);
+        var livesFrag = document.createDocumentFragment();
+        for (var i = 0; i < maxLives; ++i) {
+          var pip = document.createElement('span');
+          pip.className = 'life-pip' + (i < curLives ? ' filled' : '');
+          livesFrag.appendChild(pip);
+        }
+        elLives.replaceChildren(livesFrag);
+
+        // Active power-up countdown pills
+        var puFrag = document.createDocumentFragment();
+        var activePowerups = Array.isArray(data.powerups) ? data.powerups : [];
+        for (var p = 0; p < activePowerups.length; ++p) {
+          var pu = activePowerups[p];
+          var pill = document.createElement('div');
+          pill.className = 'powerup-pill' + (pu.expiringSoon ? ' expiring-soon' : '');
+          pill.style.setProperty('--pu-color', powerupColors[pu.id] || '#48dbfb');
+
+          var bar = document.createElement('div');
+          bar.className = 'powerup-bar';
+          var pct = Math.max(0, Math.min(100, (pu.remainingTenths / Math.max(1, pu.durationTenths)) * 100));
+          bar.style.width = pct.toFixed(1) + '%';
+
+          var nameSpan = document.createElement('span');
+          nameSpan.textContent = pu.name || pu.id;
+
+          var timeSpan = document.createElement('span');
+          timeSpan.className = 'powerup-time';
+          timeSpan.textContent = (pu.remainingTenths / 10).toFixed(1) + 's';
+
+          pill.appendChild(bar);
+          pill.appendChild(nameSpan);
+          pill.appendChild(timeSpan);
+          puFrag.appendChild(pill);
+        }
+        elPowerups.replaceChildren(puFrag);
+
+        syncToggleButtons(!!data.muted, !!data.bloomEnabled, !!data.reducedMotion);
+
+        if (Array.isArray(data.levelNames) && data.levelNames.length > 0) {
+          if (selectedLevel >= data.levelNames.length) {
+            selectedLevel = 0;
+          }
+          rebuildLevelSelector(data.levelNames);
+        }
+
+        var phase = data.phase || 'Title';
+        ovTitle.classList.toggle('hidden', phase !== 'Title');
+        ovPause.classList.toggle('hidden', phase !== 'Paused');
+        ovClear.classList.toggle('hidden', phase !== 'LevelClear');
+        ovVictory.classList.toggle('hidden', phase !== 'Victory');
+        ovGameOver.classList.toggle('hidden', phase !== 'GameOver');
+        elServeHint.classList.toggle('hidden', phase !== 'Serve');
+
+        if (phase === 'Paused') {
+          elPauseSub.textContent = 'LV ' + lvNum + '/' + lvTotal + ' \u2022 ' + (data.levelName || '');
+        } else if (phase === 'LevelClear') {
+          elClearSub.textContent = (data.levelName || ('Stage ' + lvNum)) + ' cleared!';
+          elClearScore.textContent = String(data.score || 0);
+          elClearBest.textContent = String(data.highScore || 0);
+        } else if (phase === 'Victory') {
+          elVictoryScore.textContent = String(data.score || 0);
+          elVictoryBest.textContent = String(data.highScore || 0);
+        } else if (phase === 'GameOver') {
+          elGameOverSub.textContent = 'Reached LV ' + lvNum + '/' + lvTotal + ' (' + (data.levelName || '') + ')';
+          elGameOverScore.textContent = String(data.score || 0);
+          elGameOverBest.textContent = String(data.highScore || 0);
+        }
+      };
+
+      document.getElementById('btn-title-start').addEventListener('click', function () {
+        callExport('_breakout_ui_start', selectedLevel);
+        focusCanvas();
+      });
+      document.getElementById('btn-pause-resume').addEventListener('click', function () {
+        callExport('_breakout_ui_resume');
+        focusCanvas();
+      });
+      document.getElementById('btn-pause-restart').addEventListener('click', function () {
+        callExport('_breakout_ui_restart');
+        focusCanvas();
+      });
+      document.getElementById('btn-pause-title').addEventListener('click', function () {
+        callExport('_breakout_ui_title');
+      });
+      document.getElementById('btn-clear-next').addEventListener('click', function () {
+        callExport('_breakout_ui_next_level');
+        focusCanvas();
+      });
+      document.getElementById('btn-victory-again').addEventListener('click', function () {
+        callExport('_breakout_ui_start', 0);
+        focusCanvas();
+      });
+      document.getElementById('btn-victory-title').addEventListener('click', function () {
+        callExport('_breakout_ui_title');
+      });
+      document.getElementById('btn-gameover-retry').addEventListener('click', function () {
+        callExport('_breakout_ui_start', 0);
+        focusCanvas();
+      });
+      document.getElementById('btn-gameover-title').addEventListener('click', function () {
+        callExport('_breakout_ui_title');
+      });
+
+      [btnMute, btnPauseMute].forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          callExport('_breakout_ui_toggle_mute');
+        });
+      });
+      [btnBloom, btnPauseBloom].forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          callExport('_breakout_ui_toggle_bloom');
+        });
+      });
+      [btnMotion, btnPauseMotion].forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          callExport('_breakout_ui_toggle_reduced_motion');
+        });
+      });
+
+      window.Module = {
+        canvas: canvas,
+        setStatus: function (text) {
+          if (!statusBanner || runtimeErrorShown) return;
+          if (!text) {
+            statusBanner.classList.add('hidden');
+          } else {
+            statusBanner.textContent = text;
+            statusBanner.classList.remove('hidden');
+          }
+        },
+        onRuntimeInitialized: function () {
+          if (!runtimeErrorShown && statusBanner) {
+            statusBanner.classList.add('hidden');
+          }
+          try {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+              callExport('_breakout_ui_toggle_reduced_motion');
+            }
+          } catch (err) {
+          }
+        },
+        onAbort: function (what) {
+          showFatalError('Failed to initialize WebGL2 Breakout: ' + String(what || 'runtime aborted'));
+        },
+        quit: function (status) {
+          if (status !== 0) {
+            showFatalError('WebGL2 initialization failed (requires a WebGL2-capable browser).');
+          }
+        },
+        printErr: function (text) {
+          console.error('[breakout]', text);
+          if (typeof text === 'string' && text.indexOf('failed to create WebGL2 context') !== -1) {
+            showFatalError('WebGL2 is unavailable in this browser. Please enable hardware acceleration.');
+          }
+        }
+      };
+    })();
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
