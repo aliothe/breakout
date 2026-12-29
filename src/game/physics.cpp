@@ -405,9 +405,14 @@ void update_paddle(Paddle& paddle,
 
   if (input.pointer_active && std::isfinite(input.pointer_virtual.x)) {
     paddle.position.x = input.pointer_virtual.x;
-  } else if (std::isfinite(input.move_axis) && input.move_axis != 0.0f) {
-    const float axis = std::clamp(input.move_axis, -1.0f, 1.0f);
-    paddle.position.x += axis * paddle.speed * dt;
+  } else {
+    if (std::isfinite(input.pointer_delta_x) && input.pointer_delta_x != 0.0f) {
+      paddle.position.x += input.pointer_delta_x;
+    }
+    if (std::isfinite(input.move_axis) && input.move_axis != 0.0f) {
+      const float axis = std::clamp(input.move_axis, -1.0f, 1.0f);
+      paddle.position.x += axis * paddle.speed * dt;
+    }
   }
 
   clamp_paddle_position(paddle, bounds);

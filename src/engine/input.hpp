@@ -17,6 +17,7 @@ struct InputSnapshot {
   bool bloom_pressed = false;
   bool pointer_active = false;
   Vec2 pointer_virtual{kVirtualWidth * 0.5f, kVirtualHeight * 0.5f};
+  float pointer_delta_x = 0.0f;
 };
 
 class InputState {
@@ -38,6 +39,18 @@ class InputState {
                        float virtual_width = kVirtualWidth,
                        float virtual_height = kVirtualHeight) noexcept;
 
+  // Relative horizontal touch/trackpad displacement in virtual arena coordinates.
+  void on_pointer_delta_x(float delta_virtual_x) noexcept;
+
+  // Continuous analog movement axis in [-1, 1] (e.g., mobile tilt/gyroscope).
+  void set_analog_move_axis(float axis) noexcept;
+
+  // On-screen directional button state (combined cleanly with keyboard keys).
+  void set_virtual_buttons(bool left, bool right) noexcept;
+
+  // Edge-triggered launch/serve without moving or activating absolute pointer tracking.
+  void trigger_launch() noexcept;
+
   void on_focus_lost() noexcept;
 
   [[nodiscard]] InputSnapshot consume_frame_snapshot() noexcept;
@@ -55,6 +68,9 @@ class InputState {
   bool key_a_ = false;
   bool arrow_right_ = false;
   bool key_d_ = false;
+  bool virtual_left_ = false;
+  bool virtual_right_ = false;
+  float analog_axis_ = 0.0f;
 
   bool launch_pressed_ = false;
   bool pause_pressed_ = false;
@@ -63,6 +79,7 @@ class InputState {
 
   bool pointer_active_ = false;
   Vec2 pointer_virtual_{kVirtualWidth * 0.5f, kVirtualHeight * 0.5f};
+  float pointer_delta_x_ = 0.0f;
 };
 
 }  // namespace breakout::engine

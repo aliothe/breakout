@@ -162,4 +162,59 @@ TEST_CASE(input_state_mute_and_bloom_shortcuts_edge_trigger_and_clear) {
   EXPECT_TRUE(!frame2.bloom_pressed);
 }
 
+TEST_CASE(input_state_touch_relative_delta_analog_tilt_virtual_buttons_and_launch) {
+  InputState input;
+
+  // Start with absolute pointer active, then hand off to relative touch delta.
+  input.on_pointer_move(400.0f, 300.0f, 800.0f, 600.0f, 800.0f, 600.0f);
+  EXPECT_TRUE(input.peek_snapshot().pointer_active);
+
+  input.on_pointer_delta_x(18.5f);
+  input.on_pointer_delta_x(-6.0f);
+  input.on_pointer_delta_x(std::numeric_limits<float>::quiet_NaN());
+  const auto delta_frame = input.consume_frame_snapshot();
+  EXPECT_TRUE(!delta_frame.pointer_active);
+  EXPECT_NEAR(delta_frame.pointer_delta_x, 12.5f, 1e-5f);
+  EXPECT_NEAR(input.peek_snapshot().pointer_delta_x, 0.0f, 1e-6f);
+
+  // Continuous analog tilt axis clamps cleanly to [-1, 1] and handles NaN safely.
+  input.set_analog_move_axis(0.45f);
+  auto snap = input.peek_snapshot();
+  EXPECT_NEAR(snap.move_axis, 0.45f, 1e-5f);
+  EXPECT_TRUE(snap.move_right);
+  EXPECT_TRUE(!snap.move_left);
+
+  input.set_analog_move_axis(-2.5f);
+  snap = input.peek_snapshot();
+  EXPECT_NEAR(snap.move_axis, -1.0f, 1e-5f);
+  EXPECT_TRUE(snap.move_left);
+
+  input.set_analog_move_axis(std::numeric_limits<float>::quiet_NaN());
+  EXPECT_NEAR(input.peek_snapshot().move_axis, 0.0f, 1e-6f);
+
+  // Virtual touch buttons override analog axis when pressed and clear on focus loss.
+  input.set_analog_move_axis(-0.5f);
+  input.set_virtual_buttons(false, true);
+  EXPECT_NEAR(input.peek_snapshot().move_axis, 1.0f, 1e-6f);
+
+  input.set_virtual_buttons(true, true);
+  EXPECT_NEAR(input.peek_snapshot().move_axis, -0.5f, 1e-5f);
+
+  // Touch launch edge-triggers without activating absolute pointer mode.
+  input.trigger_launch();
+  const auto launch_snap = input.consume_frame_snapshot();
+  EXPECT_TRUE(launch_snap.launch_pressed);
+  EXPECT_TRUE(!launch_snap.pointer_active);
+  EXPECT_TRUE(!input.consume_frame_snapshot().launch_pressed);
+
+  // Focus loss clears virtual buttons, analog tilt, and pending relative deltas.
+  input.set_virtual_buttons(true, false);
+  input.set_analog_move_axis(0.8f);
+  input.on_pointer_delta_x(20.0f);
+  input.on_focus_lost();
+  const auto lost_snap = input.peek_snapshot();
+  EXPECT_NEAR(lost_snap.move_axis, 0.0f, 1e-6f);
+  EXPECT_NEAR(lost_snap.pointer_delta_x, 0.0f, 1e-6f);
+}
+
 }  // namespace

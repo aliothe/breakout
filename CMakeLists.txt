@@ -72,7 +72,7 @@ if(EMSCRIPTEN)
     "-sALLOW_MEMORY_GROWTH=1"
     "-sNO_EXIT_RUNTIME=1"
     "-sMINIFY_HTML=0"
-    "-sEXPORTED_FUNCTIONS=_main,_breakout_ui_start,_breakout_ui_resume,_breakout_ui_restart,_breakout_ui_title,_breakout_ui_next_level,_breakout_ui_toggle_mute,_breakout_ui_toggle_bloom,_breakout_ui_toggle_reduced_motion"
+    "-sEXPORTED_FUNCTIONS=_main,_breakout_ui_unlock_audio,_breakout_ui_start,_breakout_ui_resume,_breakout_ui_toggle_pause,_breakout_ui_restart,_breakout_ui_title,_breakout_ui_next_level,_breakout_ui_toggle_mute,_breakout_ui_toggle_bloom,_breakout_ui_toggle_reduced_motion,_breakout_ui_touch_delta,_breakout_ui_touch_direct,_breakout_ui_touch_launch,_breakout_ui_set_analog_axis,_breakout_ui_set_virtual_buttons"
   )
 else()
   include(CTest)

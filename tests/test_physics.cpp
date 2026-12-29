@@ -62,6 +62,25 @@ TEST_CASE(paddle_keyboard_pointer_clamping_and_interpolation) {
   // snap_prev eliminates visual snap after pause/reset.
   paddle.snap_prev();
   EXPECT_NEAR(paddle.interpolated_x(0.0f), max_x, 1e-4f);
+
+  // Relative touch delta moves paddle smoothly from current position and clamps at arena walls.
+  paddle.position.x = 400.0f;
+  paddle.snap_prev();
+  InputSnapshot delta_input{};
+  delta_input.pointer_delta_x = 65.0f;
+  update_paddle(paddle, delta_input, 1.0f / 120.0f, bounds);
+  EXPECT_NEAR(paddle.position.x, 465.0f, 1e-4f);
+
+  delta_input.pointer_delta_x = -2000.0f;
+  update_paddle(paddle, delta_input, 1.0f / 120.0f, bounds);
+  EXPECT_NEAR(paddle.position.x, min_x, 1e-4f);
+
+  // Fractional analog tilt axis scales paddle speed proportionally.
+  paddle.position.x = 400.0f;
+  InputSnapshot tilt_input{};
+  tilt_input.move_axis = 0.5f;
+  update_paddle(paddle, tilt_input, 0.1f, bounds);
+  EXPECT_NEAR(paddle.position.x, 429.0f, 1e-4f);
 }
 
 TEST_CASE(ball_docking_follows_paddle_and_serves_upward) {

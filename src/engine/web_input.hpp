@@ -37,12 +37,6 @@ class WebInputBridge {
   static EM_BOOL on_mouse_down(int event_type,
                                const EmscriptenMouseEvent* event,
                                void* user_data);
-  static EM_BOOL on_touch_start(int event_type,
-                                const EmscriptenTouchEvent* event,
-                                void* user_data);
-  static EM_BOOL on_touch_move(int event_type,
-                               const EmscriptenTouchEvent* event,
-                               void* user_data);
   static EM_BOOL on_window_blur(int event_type,
                                 const EmscriptenFocusEvent* event,
                                 void* user_data);

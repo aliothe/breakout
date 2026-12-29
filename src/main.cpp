@@ -7,6 +7,8 @@
 #include "game/storage.hpp"
 #include "ui/hud_bridge.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 
@@ -50,9 +52,10 @@ struct EngineApp {
   BreakoutSession session{&storage};
   HudBridge hud_bridge{};
 
-  // Latched edge-triggered launch input so 0-step frames never drop presses
-  // and multi-step frames consume launch on the first physics step only.
+  // Latched edge/delta inputs so 0-step frames never drop them and multi-step
+  // frames apply them once on the first physics step only.
   bool pending_launch = false;
+  float pending_pointer_delta_x = 0.0f;
 };
 
 EngineApp* g_app = nullptr;
@@ -66,7 +69,8 @@ void tick_main_loop() {
   const InputSnapshot raw_input = g_app->input_state.consume_frame_snapshot();
 
   if (raw_input.launch_pressed || raw_input.pointer_active || raw_input.pause_pressed ||
-      raw_input.mute_pressed || raw_input.bloom_pressed) {
+      raw_input.mute_pressed || raw_input.bloom_pressed || raw_input.pointer_delta_x != 0.0f ||
+      raw_input.move_axis != 0.0f) {
     g_app->session.unlock_audio();
   }
 
@@ -80,10 +84,16 @@ void tick_main_loop() {
   if (raw_input.pause_pressed && g_app->session.toggle_pause()) {
     g_app->loop.reset();
     g_app->pending_launch = false;
+    g_app->pending_pointer_delta_x = 0.0f;
   }
 
-  if (!g_app->session.is_paused() && raw_input.launch_pressed) {
-    g_app->pending_launch = true;
+  if (!g_app->session.is_paused()) {
+    if (raw_input.launch_pressed) {
+      g_app->pending_launch = true;
+    }
+    if (std::isfinite(raw_input.pointer_delta_x) && raw_input.pointer_delta_x != 0.0f) {
+      g_app->pending_pointer_delta_x += raw_input.pointer_delta_x;
+    }
   }
 
   const double now_seconds = emscripten_get_now() * 0.001;
@@ -95,7 +105,9 @@ void tick_main_loop() {
       step_input.mute_pressed = false;
       step_input.bloom_pressed = false;
       step_input.launch_pressed = g_app->pending_launch;
+      step_input.pointer_delta_x = g_app->pending_pointer_delta_x;
       g_app->pending_launch = false;
+      g_app->pending_pointer_delta_x = 0.0f;
       (void)g_app->session.update(step_input, dt);
     });
     render_alpha = step_result.alpha;
@@ -132,6 +144,13 @@ void tick_main_loop() {
 
 extern "C" {
 
+EMSCRIPTEN_KEEPALIVE void breakout_ui_unlock_audio() {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->session.unlock_audio();
+}
+
 EMSCRIPTEN_KEEPALIVE void breakout_ui_start(int level_index) {
   if (g_app == nullptr) {
     return;
@@ -141,6 +160,7 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_start(int level_index) {
   g_app->session.start_at_level(idx);
   g_app->loop.reset();
   g_app->pending_launch = false;
+  g_app->pending_pointer_delta_x = 0.0f;
   (void)g_app->hud_bridge.sync(g_app->session);
 }
 
@@ -152,6 +172,20 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_resume() {
   if (g_app->session.resume_from_pause()) {
     g_app->loop.reset();
     g_app->pending_launch = false;
+    g_app->pending_pointer_delta_x = 0.0f;
+  }
+  (void)g_app->hud_bridge.sync(g_app->session);
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_toggle_pause() {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->session.unlock_audio();
+  if (g_app->session.toggle_pause()) {
+    g_app->loop.reset();
+    g_app->pending_launch = false;
+    g_app->pending_pointer_delta_x = 0.0f;
   }
   (void)g_app->hud_bridge.sync(g_app->session);
 }
@@ -164,6 +198,7 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_restart() {
   g_app->session.restart_current_level();
   g_app->loop.reset();
   g_app->pending_launch = false;
+  g_app->pending_pointer_delta_x = 0.0f;
   (void)g_app->hud_bridge.sync(g_app->session);
 }
 
@@ -175,6 +210,7 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_title() {
   g_app->session.return_to_title();
   g_app->loop.reset();
   g_app->pending_launch = false;
+  g_app->pending_pointer_delta_x = 0.0f;
   (void)g_app->hud_bridge.sync(g_app->session);
 }
 
@@ -186,6 +222,7 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_next_level() {
   if (g_app->session.advance_or_restart()) {
     g_app->loop.reset();
     g_app->pending_launch = false;
+    g_app->pending_pointer_delta_x = 0.0f;
   }
   (void)g_app->hud_bridge.sync(g_app->session);
 }
@@ -217,6 +254,44 @@ EMSCRIPTEN_KEEPALIVE void breakout_ui_toggle_reduced_motion() {
   g_app->session.set_reduced_motion(!g_app->session.reduced_motion());
   g_app->bloom.set_enabled(g_app->session.effective_bloom_enabled());
   (void)g_app->hud_bridge.sync(g_app->session);
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_touch_delta(float delta_virtual_x) {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->input_state.on_pointer_delta_x(delta_virtual_x);
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_touch_direct(float css_x, float css_y) {
+  if (g_app == nullptr) {
+    return;
+  }
+  const float css_w = std::max(1.0f, g_app->context.css_width());
+  const float css_h = std::max(1.0f, g_app->context.css_height());
+  g_app->input_state.on_pointer_move(css_x, css_y, css_w, css_h, kVirtualWidth, kVirtualHeight);
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_touch_launch() {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->session.unlock_audio();
+  g_app->input_state.trigger_launch();
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_set_analog_axis(float axis) {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->input_state.set_analog_move_axis(axis);
+}
+
+EMSCRIPTEN_KEEPALIVE void breakout_ui_set_virtual_buttons(int left, int right) {
+  if (g_app == nullptr) {
+    return;
+  }
+  g_app->input_state.set_virtual_buttons(left != 0, right != 0);
 }
 
 }  // extern "C"

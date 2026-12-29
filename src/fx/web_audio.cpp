@@ -8,23 +8,95 @@ EM_JS(void, breakout_web_audio_unlock, (), {
     if (typeof window === "undefined") {
       return;
     }
+
+    var state = window.__breakoutAudio;
+    if (!state) {
+      state = {
+        ctx: null,
+        noiseBuffer: null,
+        primed: false,
+        legacyEl: null,
+        visibilityBound: false
+      };
+      window.__breakoutAudio = state;
+    }
+
+    // Modern iOS Safari (16.4+) defaults Web Audio to "ambient", which is muted by
+    // the physical Ring/Silent switch. Switching to "playback" routes game SFX
+    // through the media channel like native iOS games.
+    try {
+      if (typeof navigator !== "undefined" && navigator.audioSession &&
+          navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
+    } catch (sessionErr) {
+    }
+
+    // Legacy iOS (< 16.4) fallback when AudioSession API is unavailable: a one-shot
+    // silent <audio> playback inside a user gesture promotes the audio session.
+    try {
+      var hasAudioSession = typeof navigator !== "undefined" && !!navigator.audioSession;
+      var ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+      var isIOS = /iPad|iPhone|iPod/.test(ua) ||
+                  (typeof navigator !== "undefined" && navigator.platform === "MacIntel" &&
+                   navigator.maxTouchPoints > 1);
+      if (!hasAudioSession && isIOS && !state.legacyEl && typeof document !== "undefined") {
+        var el = document.createElement("audio");
+        el.setAttribute("playsinline", "");
+        el.setAttribute("x-webkit-airplay", "deny");
+        el.preload = "auto";
+        el.src = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+        state.legacyEl = el;
+        var playPromise = el.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(function() {
+            state.legacyEl = null;
+          });
+        }
+      }
+    } catch (legacyErr) {
+    }
+
     var AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) {
       return;
     }
-    var state = window.__breakoutAudio;
-    if (!state) {
-      state = { ctx: null, noiseBuffer: null };
-      window.__breakoutAudio = state;
-    }
+
     if (!state.ctx || state.ctx.state === "closed") {
       state.ctx = new AudioCtx();
       state.noiseBuffer = null;
+      state.primed = false;
     }
-    if (state.ctx.state === "suspended" && typeof state.ctx.resume === "function") {
-      var p = state.ctx.resume();
+
+    var ctx = state.ctx;
+    if (!state.visibilityBound && typeof document !== "undefined") {
+      state.visibilityBound = true;
+      document.addEventListener("visibilitychange", function() {
+        if (!document.hidden && state.ctx && state.ctx.state !== "running") {
+          state.primed = false;
+        }
+      });
+    }
+
+    // Resume handles both "suspended" and iOS-specific "interrupted" states.
+    if (ctx.state !== "running" && typeof ctx.resume === "function") {
+      var p = ctx.resume();
       if (p && typeof p.catch === "function") {
         p.catch(function() {});
+      }
+    }
+
+    // Play a 1-sample silent buffer synchronously inside the user gesture to wake
+    // iOS WebKit's audio hardware immediately.
+    if (!state.primed || ctx.state !== "running") {
+      try {
+        var silentBuf = ctx.createBuffer(1, 1, 22050);
+        var silentSrc = ctx.createBufferSource();
+        silentSrc.buffer = silentBuf;
+        silentSrc.connect(ctx.destination);
+        silentSrc.start(0);
+        state.primed = true;
+      } catch (primeErr) {
       }
     }
   } catch (err) {
@@ -50,7 +122,7 @@ EM_JS(void,
           }
           var ctx = state.ctx;
           if (ctx.state !== "running") {
-            if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+            if (typeof ctx.resume === "function") {
               var rp = ctx.resume();
               if (rp && typeof rp.catch === "function") {
                 rp.catch(function() {});

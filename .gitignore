@@ -1,5 +1,7 @@
 build*/
 cmake-build-*/
+dist/
+.firebase/
 .cache/
 compile_commands.json
 *.swp

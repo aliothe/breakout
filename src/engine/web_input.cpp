@@ -36,6 +36,18 @@ EM_JS(void, breakout_blur_hud_focus, (), {
   }
 })
 
+EM_JS(int, breakout_is_recent_touch, (), {
+  try {
+    var last = window.__breakoutLastTouchMs || 0;
+    if (!last) {
+      return 0;
+    }
+    return (Date.now() - last) < 750 ? 1 : 0;
+  } catch (err) {
+    return 0;
+  }
+})
+
 namespace breakout::engine {
 
 WebInputBridge::~WebInputBridge() {
@@ -70,10 +82,6 @@ void WebInputBridge::attach(const char* canvas_selector,
       canvas_selector_.c_str(), this, EM_TRUE, &WebInputBridge::on_mouse_move);
   emscripten_set_mousedown_callback(
       canvas_selector_.c_str(), this, EM_TRUE, &WebInputBridge::on_mouse_down);
-  emscripten_set_touchstart_callback(
-      canvas_selector_.c_str(), this, EM_TRUE, &WebInputBridge::on_touch_start);
-  emscripten_set_touchmove_callback(
-      canvas_selector_.c_str(), this, EM_TRUE, &WebInputBridge::on_touch_move);
 
   attached_ = true;
 }
@@ -90,8 +98,6 @@ void WebInputBridge::detach() noexcept {
   if (!canvas_selector_.empty()) {
     emscripten_set_mousemove_callback(canvas_selector_.c_str(), nullptr, EM_TRUE, nullptr);
     emscripten_set_mousedown_callback(canvas_selector_.c_str(), nullptr, EM_TRUE, nullptr);
-    emscripten_set_touchstart_callback(canvas_selector_.c_str(), nullptr, EM_TRUE, nullptr);
-    emscripten_set_touchmove_callback(canvas_selector_.c_str(), nullptr, EM_TRUE, nullptr);
   }
 
   attached_ = false;
@@ -156,6 +162,9 @@ EM_BOOL WebInputBridge::on_mouse_move(int /*event_type*/,
   if (self == nullptr || self->input_state_ == nullptr || event == nullptr) {
     return EM_FALSE;
   }
+  if (breakout_is_recent_touch() != 0) {
+    return EM_FALSE;
+  }
 
   float css_w = 1.0f;
   float css_h = 1.0f;
@@ -176,8 +185,7 @@ EM_BOOL WebInputBridge::on_mouse_down(int /*event_type*/,
   if (self == nullptr || self->input_state_ == nullptr || event == nullptr) {
     return EM_FALSE;
   }
-
-  if (event->button != 0) {
+  if (event->button != 0 || breakout_is_recent_touch() != 0) {
     return EM_FALSE;
   }
 
@@ -187,51 +195,6 @@ EM_BOOL WebInputBridge::on_mouse_down(int /*event_type*/,
   self->query_css_size(css_w, css_h);
   self->input_state_->on_pointer_down(static_cast<float>(event->targetX),
                                       static_cast<float>(event->targetY),
-                                      css_w,
-                                      css_h,
-                                      self->virtual_width_,
-                                      self->virtual_height_);
-  return EM_TRUE;
-}
-
-EM_BOOL WebInputBridge::on_touch_start(int /*event_type*/,
-                                       const EmscriptenTouchEvent* event,
-                                       void* user_data) {
-  auto* self = static_cast<WebInputBridge*>(user_data);
-  if (self == nullptr || self->input_state_ == nullptr || event == nullptr ||
-      event->numTouches <= 0) {
-    return EM_FALSE;
-  }
-
-  breakout_blur_hud_focus();
-  float css_w = 1.0f;
-  float css_h = 1.0f;
-  self->query_css_size(css_w, css_h);
-  const auto& touch = event->touches[0];
-  self->input_state_->on_pointer_down(static_cast<float>(touch.targetX),
-                                      static_cast<float>(touch.targetY),
-                                      css_w,
-                                      css_h,
-                                      self->virtual_width_,
-                                      self->virtual_height_);
-  return EM_TRUE;
-}
-
-EM_BOOL WebInputBridge::on_touch_move(int /*event_type*/,
-                                      const EmscriptenTouchEvent* event,
-                                      void* user_data) {
-  auto* self = static_cast<WebInputBridge*>(user_data);
-  if (self == nullptr || self->input_state_ == nullptr || event == nullptr ||
-      event->numTouches <= 0) {
-    return EM_FALSE;
-  }
-
-  float css_w = 1.0f;
-  float css_h = 1.0f;
-  self->query_css_size(css_w, css_h);
-  const auto& touch = event->touches[0];
-  self->input_state_->on_pointer_move(static_cast<float>(touch.targetX),
-                                      static_cast<float>(touch.targetY),
                                       css_w,
                                       css_h,
                                       self->virtual_width_,
